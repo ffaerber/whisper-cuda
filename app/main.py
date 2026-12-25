@@ -4,7 +4,8 @@ import tempfile
 from contextlib import asynccontextmanager
 from enum import Enum
 
-from fastapi import FastAPI, File, Query, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import PlainTextResponse, RedirectResponse
 
 from app.config import settings
@@ -121,6 +122,67 @@ async def asr(
 
     if output == OutputFormat.tsv:
         return PlainTextResponse(_format_tsv(segments), media_type="text/tab-separated-values")
+
+
+# OpenAI-compatible speech-to-text (POST /v1/audio/transcriptions), for clients
+# such as Open WebUI. The model name is accepted and ignored: this serves
+# whichever model ASR_MODEL loaded.
+OPENAI_FORMATS = ("json", "text", "srt", "vtt", "verbose_json")
+
+
+@app.get("/v1/models")
+async def openai_models():
+    return {"object": "list", "data": [{"id": "whisper-1", "object": "model", "owned_by": "whisper"}]}
+
+
+@app.post("/v1/audio/transcriptions")
+async def openai_transcriptions(
+    file: UploadFile = File(...),
+    model: str = Form("whisper-1"),
+    language: str | None = Form(None),
+    prompt: str | None = Form(None),
+    response_format: str = Form("json"),
+    temperature: float = Form(0.0),
+):
+    if response_format not in OPENAI_FORMATS:
+        raise HTTPException(400, f"response_format must be one of {', '.join(OPENAI_FORMATS)}")
+    suffix = os.path.splitext(file.filename or ".wav")[1]
+    with tempfile.NamedTemporaryFile(suffix=suffix, delete=True) as tmp:
+        tmp.write(await file.read())
+        tmp.flush()
+
+        def run():
+            segments_gen, info = get_model().transcribe(
+                tmp.name,
+                language=language or None,
+                initial_prompt=prompt or None,
+                temperature=temperature or 0.0,
+                vad_filter=True,
+            )
+            segs = [
+                {"id": i, "start": s.start, "end": s.end, "text": s.text}
+                for i, s in enumerate(segments_gen)
+            ]
+            return segs, info
+
+        segments, info = await run_in_threadpool(run)
+
+    text = "".join(s["text"] for s in segments).strip()
+    if response_format == "text":
+        return PlainTextResponse(text)
+    if response_format == "srt":
+        return PlainTextResponse(_format_srt(segments))
+    if response_format == "vtt":
+        return PlainTextResponse(_format_vtt(segments), media_type="text/vtt")
+    if response_format == "verbose_json":
+        return {
+            "task": "transcribe",
+            "language": info.language,
+            "duration": info.duration,
+            "text": text,
+            "segments": segments,
+        }
+    return {"text": text}
 
 
 @app.post("/detect-language")

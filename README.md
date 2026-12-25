@@ -66,6 +66,22 @@ curl -X POST "http://localhost:9000/asr?task=transcribe&output=json&language=en&
   -F "audio_file=@recording.wav"
 ```
 
+### `POST /v1/audio/transcriptions`
+
+OpenAI-compatible transcription, for clients such as Open WebUI (STT engine
+"OpenAI", base URL `http://<host>:9000/v1`, any API key).
+
+Form fields: `file` (required), `model` (ignored: serves `ASR_MODEL`),
+`language`, `prompt`, `temperature`, `response_format`: `json` (default),
+`text`, `srt`, `vtt`, `verbose_json`.
+
+```bash
+curl http://localhost:9000/v1/audio/transcriptions \
+  -F "file=@recording.wav" -F "model=whisper-1"
+```
+
+`GET /v1/models` lists `whisper-1`.
+
 ### `POST /detect-language`
 
 Detect the language of an audio file.
