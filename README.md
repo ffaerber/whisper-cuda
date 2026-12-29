@@ -106,3 +106,7 @@ No pre-built Whisper Docker image supports RTX 5090 / Blackwell (sm_120). This i
 - `nvidia/cuda:12.8.1-cudnn-runtime-ubuntu22.04` for sm_120 support
 - `float16` compute type (INT8 tensor cores on Blackwell require padding fixes not yet in stable CTranslate2)
 - No PyTorch dependency — faster-whisper uses CTranslate2 directly
+
+## License
+
+[MIT](LICENSE)
